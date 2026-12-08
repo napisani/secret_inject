@@ -1,11 +1,13 @@
 package source
 
 import (
+	"errors"
 	"fmt"
 	"os"
-	"strings"
 	"testing"
 	"time"
+
+	"github.com/napisani/secret_inject/internal/leaktest"
 )
 
 func TestProviderCommandHelper(t *testing.T) {
@@ -30,16 +32,15 @@ func TestProviderFailuresDoNotExposeOutputOrArguments(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected provider failure")
 	}
-	for _, value := range []string{"synthetic-secret-output", "synthetic-secret-stderr", "synthetic-secret-reference", exe} {
-		if strings.Contains(err.Error(), value) {
-			t.Fatal("provider error disclosed command data")
-		}
+	if leaktest.Discloses(err, "synthetic-secret-output", "synthetic-secret-stderr", "synthetic-secret-reference", exe) {
+		t.Fatal("provider error disclosed command data")
 	}
 	original := commandTimeout
 	commandTimeout = 20 * time.Millisecond
 	defer func() { commandTimeout = original }()
 	_, err = defaultRunCLICommand(exe, append(env, "SECRET_INJECT_TIMEOUT=1"), "-test.run=TestProviderCommandHelper")
-	if err == nil || !strings.Contains(err.Error(), "timeout") {
+	var failure *ProviderError
+	if !errors.As(err, &failure) || failure.Kind != "timeout" {
 		t.Fatal("timeout not classified")
 	}
 }

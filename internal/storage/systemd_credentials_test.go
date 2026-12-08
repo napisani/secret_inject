@@ -16,6 +16,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/napisani/secret_inject/internal/leaktest"
+
 	"github.com/napisani/secret_inject/internal/secret"
 )
 
@@ -174,7 +176,7 @@ func TestSystemdCredentialsBoundaries(t *testing.T) {
 				defer cancel()
 			}
 			_, err := native.crypt(ctx, "encrypt", "synthetic", []byte("SYNTHETIC"))
-			if err == nil || strings.Contains(err.Error(), "PRIVATE") {
+			if err == nil || leaktest.Discloses(err, "PRIVATE") {
 				t.Fatal("native failure was ignored or leaked details")
 			}
 			if mode == "wait" && !errors.Is(err, context.DeadlineExceeded) {

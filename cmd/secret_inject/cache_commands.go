@@ -10,9 +10,9 @@ import (
 	"github.com/napisani/secret_inject/internal/storage"
 )
 
-func cleanConfiguredCache(ctx context.Context, cfg *config.Config) error {
+func cleanConfiguredCache(ctx context.Context, d deps, cfg *config.Config) error {
 	if storage.ValidateNativeConfig(cfg.Storage) == nil {
-		store, err := openProtectedStore(ctx, cfg.Storage, storage.Unattended)
+		store, err := d.openStore(ctx, cfg.Storage, storage.Unattended)
 		if err != nil {
 			return err
 		}

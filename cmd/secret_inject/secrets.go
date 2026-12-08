@@ -15,8 +15,6 @@ import (
 )
 
 var errResourceFinalization = errors.New("preparation finalization failed")
-var openProtectedStore = storage.OpenNative
-var fetchRemoteProvider source.ProviderFetch
 
 type resolvedSnapshot struct {
 	Values   *secret.Secrets
@@ -43,7 +41,7 @@ func (r *resolvedSnapshot) Finish(ctx context.Context) error {
 	return errors.Join(err, r.Close(), ctx.Err())
 }
 
-func loadSnapshot(ctx context.Context, cfg *config.Config, args Args, selected *profile.Profile, debug *diagnostics.Session) (_ *resolvedSnapshot, err error) {
+func loadSnapshot(ctx context.Context, d deps, cfg *config.Config, args Args, selected *profile.Profile, debug *diagnostics.Session) (_ *resolvedSnapshot, err error) {
 	result := &resolvedSnapshot{Values: secret.New()}
 	defer func() {
 		if err != nil {
@@ -62,7 +60,7 @@ func loadSnapshot(ctx context.Context, cfg *config.Config, args Args, selected *
 		if err != nil {
 			return nil, errors.New("invalid source configuration")
 		}
-		result.store, err = openProtectedStore(ctx, cfg.Storage, storage.Unattended)
+		result.store, err = d.openStore(ctx, cfg.Storage, storage.Unattended)
 		if err != nil {
 			return nil, err
 		}
@@ -93,7 +91,7 @@ func loadSnapshot(ctx context.Context, cfg *config.Config, args Args, selected *
 				return nil, err
 			}
 			debug.Record(diagnostics.Event{Kind: diagnostics.ProviderState, Operation: "resolve", State: "started"})
-			result.Values, err = source.ResolvePrivate(ctx, cfg.Sources, cfg.SourceSequence, credentials.Value, fetchRemoteProvider)
+			result.Values, err = source.ResolvePrivate(ctx, cfg.Sources, cfg.SourceSequence, credentials.Value, d.fetchRemote)
 			if err != nil {
 				var failure *source.ProviderError
 				if errors.As(err, &failure) {

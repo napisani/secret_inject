@@ -45,7 +45,7 @@ const configTemplate = `{
 }
 `
 
-func runConfigCommand(args []string, stdout, stderr io.Writer) error {
+func runConfigCommand(d deps, args []string, stdout, stderr io.Writer) error {
 	if len(args) == 0 {
 		return errors.New("usage: secret_inject config <init|edit> [flags]")
 	}
@@ -89,6 +89,7 @@ func runConfigCommand(args []string, stdout, stderr io.Writer) error {
 		return editConfigFile(
 			*configPath,
 			*editorFlag,
+			d.launchEditor,
 			stdout,
 			stderr,
 		)
@@ -134,13 +135,16 @@ func initConfigFile(path string, force bool) (err error) {
 	return nil
 }
 
-func editConfigFile(path, overrideEditor string, stdout, stderr io.Writer) error {
+// errConfigMissing is a config file to edit that is not there yet.
+var errConfigMissing = errors.New("does not exist (run 'secret_inject config init' first)")
+
+func editConfigFile(path, overrideEditor string, launch func(command string, args []string, stdout, stderr io.Writer) error, stdout, stderr io.Writer) error {
 	if path == "" {
 		return errors.New("config path cannot be empty")
 	}
 
 	if _, err := os.Stat(path); os.IsNotExist(err) {
-		return fmt.Errorf("config file %s does not exist (run 'secret_inject config init' first)", path)
+		return fmt.Errorf("config file %s %w", path, errConfigMissing)
 	} else if err != nil {
 		return err
 	}
@@ -161,7 +165,7 @@ func editConfigFile(path, overrideEditor string, stdout, stderr io.Writer) error
 		return errors.New("editor command is empty")
 	}
 
-	return editorLauncher(
+	return launch(
 		parts[0],
 		append(parts[1:], path),
 		stdout,
@@ -218,8 +222,6 @@ func splitCommandLine(input string) ([]string, error) {
 	flush()
 	return args, nil
 }
-
-var editorLauncher = defaultEditorLauncher
 
 func defaultEditorLauncher(command string, args []string, stdout, stderr io.Writer) error {
 	cmd := exec.Command(command, args...)

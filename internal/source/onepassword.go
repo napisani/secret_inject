@@ -13,13 +13,9 @@ type onePasswordConfig struct {
 }
 
 type OnePassword struct {
-	command providerCommand
+	commands
 	secrets map[string]string
 	enabled bool
-}
-
-func init() {
-	registerSource("onepassword", func() Source { return NewOnePassword() })
 }
 
 func NewOnePassword() *OnePassword {
@@ -46,7 +42,7 @@ func (s *OnePassword) Init(raw json.RawMessage) error {
 		secrets[envVar] = ref
 	}
 
-	if _, err := lookupBinary("op"); err != nil {
+	if _, err := s.lookPath("op"); err != nil {
 		return fmt.Errorf("1password CLI 'op' not found: %w", err)
 	}
 
@@ -59,7 +55,7 @@ func (s *OnePassword) GetAllSecrets(previous *secret.Secrets) (*secret.Secrets, 
 	results := secret.New()
 	env := buildCommandEnv(previous)
 	for envVar, ref := range s.secrets {
-		output, err := sourceCommand(s.command)(
+		output, err := s.runCLI(
 			"op",
 			env,
 			"read",

@@ -143,7 +143,7 @@ func preparationFailure(ctx context.Context, err error) commandFailure {
 	return failureConfiguration
 }
 
-func writeJSON(writer io.Writer, value any) error {
+func writeJSON[T any](writer io.Writer, value T) error {
 	data, err := json.Marshal(value)
 	if err != nil {
 		return err

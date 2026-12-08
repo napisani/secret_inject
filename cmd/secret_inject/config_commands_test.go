@@ -18,7 +18,7 @@ import (
 
 func TestConfigInitUsesCLIOutput(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.json")
-	code, out, stderr := invoke("config", "init", "--config", path)
+	code, out, stderr := invoke(productionDeps(), "config", "init", "--config", path)
 	if code != 0 || stderr != "" {
 		t.Fatalf("config init: code=%d stderr=%q", code, stderr)
 	}
@@ -43,7 +43,7 @@ func TestConfigHelpAndArgumentValidation(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "config.json")
 			args := append([]string{"config", tc.command, "--config", path}, tc.args...)
-			code, out, stderr := invoke(args...)
+			code, out, stderr := invoke(productionDeps(), args...)
 			if code != tc.wantCode || out != "" {
 				t.Fatalf("code=%d stdout=%q stderr=%q", code, out, stderr)
 			}
@@ -60,7 +60,7 @@ func TestConfigHelpAndArgumentValidation(t *testing.T) {
 func TestConfigInitReportsOutputFailure(t *testing.T) {
 	var stderr strings.Builder
 	path := filepath.Join(t.TempDir(), "config.json")
-	code := runCLI([]string{"config", "init", "--config", path}, shortWriter{}, &stderr)
+	code := runCLI(productionDeps(), []string{"config", "init", "--config", path}, shortWriter{}, &stderr)
 	if code != 1 || stderr.Len() == 0 {
 		t.Fatal("config command ignored confirmation write failure")
 	}
@@ -71,9 +71,7 @@ func TestConfigEditUsesCLIOutput(t *testing.T) {
 	if err := os.WriteFile(path, []byte("{}"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	previousLauncher := editorLauncher
-	t.Cleanup(func() { editorLauncher = previousLauncher })
-	editorLauncher = func(command string, args []string, stdout, stderr io.Writer) error {
+	launch := func(command string, args []string, stdout, stderr io.Writer) error {
 		if command != "example-editor" || args[len(args)-1] != path {
 			return errors.New("unexpected editor invocation")
 		}
@@ -83,11 +81,13 @@ func TestConfigEditUsesCLIOutput(t *testing.T) {
 		_, err := fmt.Fprint(stderr, "editor diagnostic")
 		return err
 	}
-	code, out, stderr := invoke("config", "edit", "--config", path, "--editor", "example-editor --wait")
+	d := productionDeps()
+	d.launchEditor = launch
+	code, out, stderr := invoke(d, "config", "edit", "--config", path, "--editor", "example-editor --wait")
 	if code != 0 || out != "editor output" || stderr != "editor diagnostic" {
 		t.Fatalf("code=%d stdout=%q stderr=%q", code, out, stderr)
 	}
-	code, out, _ = invoke("config", "edit", "--config", path, "unexpected")
+	code, out, _ = invoke(d, "config", "edit", "--config", path, "unexpected")
 	if code != 1 || out != "" {
 		t.Fatal("unexpected editor argument was accepted")
 	}
@@ -111,7 +111,7 @@ func TestCLIOutputFailures(t *testing.T) {
 			if tc.failStderr {
 				stdout, stderr = stderr, stdout
 			}
-			if code := runCLI(tc.args, stdout, stderr); code != 1 {
+			if code := runCLI(productionDeps(), tc.args, stdout, stderr); code != 1 {
 				t.Fatal("CLI ignored output failure")
 			}
 		})
@@ -257,9 +257,7 @@ func TestEditConfigFileUsesEditorLauncher(t *testing.T) {
 	var called bool
 	var receivedCmd string
 	receivedArgs := []string{}
-	previousLauncher := editorLauncher
-	t.Cleanup(func() { editorLauncher = previousLauncher })
-	editorLauncher = func(cmd string, args []string, stdout, stderr io.Writer) error {
+	launch := func(cmd string, args []string, stdout, stderr io.Writer) error {
 		called = true
 		receivedCmd = cmd
 		if len(args) == 0 || args[len(args)-1] != cfgPath {
@@ -271,6 +269,7 @@ func TestEditConfigFileUsesEditorLauncher(t *testing.T) {
 	if err := editConfigFile(
 		cfgPath,
 		"nano --wait",
+		launch,
 		io.Discard,
 		io.Discard,
 	); err != nil {
@@ -295,10 +294,11 @@ func TestEditConfigFileRequiresExistingConfig(t *testing.T) {
 	err := editConfigFile(
 		cfgPath,
 		"nano",
+		defaultEditorLauncher,
 		io.Discard,
 		io.Discard,
 	)
-	if err == nil || !strings.Contains(err.Error(), "does not exist") {
+	if !errors.Is(err, errConfigMissing) {
 		t.Fatalf("expected missing file error, got %v", err)
 	}
 }

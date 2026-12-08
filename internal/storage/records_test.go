@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/napisani/secret_inject/internal/leaktest"
+
 	"github.com/napisani/secret_inject/internal/secret"
 
 	"github.com/napisani/secret_inject/internal/storage"
@@ -226,7 +228,7 @@ func TestRecordStoreFailedCredentialMutationsStillFenceSnapshots(t *testing.T) {
 				}
 			}
 			err = store.SetCredential(ctx, "work-root", "doppler", "NEW_PRIVATE_TOKEN")
-			if !errors.Is(err, storage.ErrStoreOperation) || attempts != 1 || strings.Contains(err.Error(), "SENTINEL") {
+			if !errors.Is(err, storage.ErrStoreOperation) || attempts != 1 || leaktest.Discloses(err, "SENTINEL") {
 				t.Fatalf("unsafe mutation failure: attempts=%d err=%v", attempts, err)
 			}
 			native.before, native.afterPut = nil, nil
@@ -412,7 +414,7 @@ func TestRecordStoreNativeFailuresNeverTriggerFormatInvalidation(t *testing.T) {
 				return nil
 			}
 			_, found, err := store.ReadSnapshot(ctx, scope, time.Hour)
-			if err == nil || found || writes != 0 || deletes != 0 || strings.Contains(err.Error(), "PRIVATE") {
+			if err == nil || found || writes != 0 || deletes != 0 || leaktest.Discloses(err, "PRIVATE") {
 				t.Fatalf("unsafe native failure recovery: hit=%t writes=%d deletes=%d err=%v", found, writes, deletes, err)
 			}
 			if errors.Is(reason, storage.ErrInteractionRequired) && !errors.Is(err, reason) {
@@ -541,7 +543,7 @@ func TestRecordStoreSanitizesCloseFailuresAndClosesOnce(t *testing.T) {
 	}
 	for range 2 {
 		err := store.Close()
-		if !errors.Is(err, storage.ErrStoreOperation) || strings.Contains(err.Error(), "PRIVATE") {
+		if !errors.Is(err, storage.ErrStoreOperation) || leaktest.Discloses(err, "PRIVATE") {
 			t.Fatalf("unsafe native close failure: %v", err)
 		}
 	}

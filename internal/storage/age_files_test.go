@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/napisani/secret_inject/internal/leaktest"
+
 	"github.com/napisani/secret_inject/internal/secret"
 )
 
@@ -20,7 +22,7 @@ func ageFixture(t *testing.T) *ageFiles {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return native.(*ageFiles)
+	return native
 }
 
 func TestAgeFilesPreparationAndEncryptedTransport(t *testing.T) {
@@ -142,7 +144,7 @@ func TestAgeFilesRejectCiphertextDamageAndRenaming(t *testing.T) {
 				t.Fatal(err)
 			}
 			value, found, err := native.Get(t.Context(), key)
-			if err == nil || found || value != nil || strings.Contains(err.Error(), "PRIVATE") {
+			if err == nil || found || value != nil || leaktest.Discloses(err, "PRIVATE") {
 				t.Fatal("invalid ciphertext was accepted or leaked details")
 			}
 		})
@@ -185,7 +187,7 @@ func TestAgeFilesMissingOrInvalidIdentityFailsClosed(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			if _, _, err := native.Get(t.Context(), "synthetic"); err == nil || strings.Contains(err.Error(), "PRIVATE") {
+			if _, _, err := native.Get(t.Context(), "synthetic"); err == nil || leaktest.Discloses(err, "PRIVATE") {
 				t.Fatal("an existing handle ignored identity loss or replacement")
 			}
 			if err := native.Put(t.Context(), "new", []byte("SYNTHETIC")); err == nil {

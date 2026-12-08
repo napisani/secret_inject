@@ -3,8 +3,9 @@ package envfile
 import (
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
+
+	"github.com/napisani/secret_inject/internal/leaktest"
 )
 
 func TestCurrentDirectoryOrderingAndFreshReads(t *testing.T) {
@@ -62,7 +63,7 @@ func TestDotenvIsDataAndErrorsAreRedacted(t *testing.T) {
 	if err := os.WriteFile(".env", []byte("SECRET=\"RAW_PRIVATE_SENTINEL"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Load([]string{"*.env"}); err == nil || strings.Contains(err.Error(), "RAW_PRIVATE_SENTINEL") {
+	if _, err := Load([]string{"*.env"}); err == nil || leaktest.Discloses(err, "RAW_PRIVATE_SENTINEL") {
 		t.Fatal("parse error was missing or exposed file content")
 	}
 }

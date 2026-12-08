@@ -78,10 +78,20 @@ func OpenNative(ctx context.Context, cfg *config.StorageConfig, policy StorePoli
 	var native NativeByteAdapter
 	var openErr error
 	switch backend {
+	// A failed opener's nil pointer must not become a non-nil adapter, which
+	// the cleanup below would close.
 	case "darwin-age", "linux-age":
-		native, openErr = openAgeFiles(ctx, filepath.Join(privateRoot, "age"), policy)
+		if files, err := openAgeFiles(ctx, filepath.Join(privateRoot, "age"), policy); err != nil {
+			openErr = err
+		} else {
+			native = files
+		}
 	case "linux-systemd-credentials":
-		native, openErr = openSystemdCredentials(ctx, filepath.Join(privateRoot, "systemd-credentials"), policy)
+		if credentials, err := openSystemdCredentials(ctx, filepath.Join(privateRoot, "systemd-credentials"), policy); err != nil {
+			openErr = err
+		} else {
+			native = credentials
+		}
 	default:
 		native, openErr = openNativeAdapter(ctx, policy)
 	}

@@ -32,7 +32,7 @@ func (n *approvalNative) Get(ctx context.Context, key string) ([]byte, bool, err
 }
 
 func TestStorePreparationAuthorizesExistingNativeItems(t *testing.T) {
-	path, _ := commandFixture(t, true)
+	path, _, d := commandFixture(t, true)
 	native := &fixtureNative{values: make(map[string][]byte)}
 	lock := &fixtureLock{}
 	seed, err := storage.NewRecordStore(native, lock)
@@ -45,12 +45,10 @@ func TestStorePreparationAuthorizesExistingNativeItems(t *testing.T) {
 	if err := seed.Close(); err != nil {
 		t.Fatal(err)
 	}
-	previous := openProtectedStore
-	t.Cleanup(func() { openProtectedStore = previous })
 	candidate := true
 	allowApproval := false
 	approved := make(map[string]bool)
-	openProtectedStore = func(ctx context.Context, cfg *config.StorageConfig, policy storage.StorePolicy) (*storage.RecordStore, error) {
+	d.openStore = func(ctx context.Context, cfg *config.StorageConfig, policy storage.StorePolicy) (*storage.RecordStore, error) {
 		if candidate {
 			return storage.NewRecordStore(native, lock)
 		}
@@ -60,7 +58,7 @@ func TestStorePreparationAuthorizesExistingNativeItems(t *testing.T) {
 			approved:          approved,
 		}, lock)
 	}
-	if code, _, stderr := invoke("--config", path, "--profile", "shell"); code != 0 {
+	if code, _, stderr := invoke(d, "--config", path, "--profile", "shell"); code != 0 {
 		t.Fatalf("candidate warm-up failed: %s", stderr)
 	}
 	if err := native.Put(t.Context(), "secret_inject", []byte("OBSOLETE_PRIVATE_PAYLOAD_SENTINEL")); err != nil {
@@ -69,14 +67,14 @@ func TestStorePreparationAuthorizesExistingNativeItems(t *testing.T) {
 	before := maps.Clone(native.values)
 	candidate = false
 	t.Setenv("PATH", t.TempDir())
-	if code, _, stderr := invoke("--config", path, "--profile", "shell"); code != 1 || !strings.Contains(stderr, "explicit preparation") {
+	if code, _, stderr := invoke(d, "--config", path, "--profile", "shell"); code != 1 || !strings.Contains(stderr, "explicit preparation") {
 		t.Fatal("fixture did not reproduce the installed-binary access denial")
 	}
-	if code, out, stderr := invoke("store", "prepare", "--config", path); code != 1 || out != "" || !strings.Contains(stderr, `"interaction_required"`) {
+	if code, out, stderr := invoke(d, "store", "prepare", "--config", path); code != 1 || out != "" || !strings.Contains(stderr, `"interaction_required"`) {
 		t.Fatal("denied native approval returned a successful preparation receipt")
 	}
 	allowApproval = true
-	code, out, stderr := invoke("store", "prepare", "--config", path)
+	code, out, stderr := invoke(d, "store", "prepare", "--config", path)
 	if code != 0 || stderr != "" {
 		t.Fatalf("installed-binary preparation failed: %s", stderr)
 	}
@@ -84,7 +82,7 @@ func TestStorePreparationAuthorizesExistingNativeItems(t *testing.T) {
 	if approved["secret_inject"] {
 		t.Fatal("preparation accessed an obsolete payload")
 	}
-	if code, _, stderr := invoke("--config", path, "--profile", "shell"); code != 0 {
+	if code, _, stderr := invoke(d, "--config", path, "--profile", "shell"); code != 0 {
 		t.Fatalf("prepared installed binary cannot read the existing cache: %s", stderr)
 	}
 	if !reflect.DeepEqual(native.values, before) {

@@ -11,11 +11,11 @@ import (
 )
 
 func TestProfileListReadsOnlyConfiguration(t *testing.T) {
-	path, root := commandFixture(t, true)
+	path, root, d := commandFixture(t, true)
 	t.Setenv("PATH", "")
 	t.Setenv("SI_PROVIDER_FAIL", "1")
 
-	code, out, stderr := invoke("profile", "list", "--config", path)
+	code, out, stderr := invoke(d, "profile", "list", "--config", path)
 	if code != 0 || stderr != "" {
 		t.Fatalf("profile list: code=%d stdout=%q stderr=%q", code, out, stderr)
 	}
@@ -32,7 +32,7 @@ func TestProfileListReadsOnlyConfiguration(t *testing.T) {
 }
 
 func TestProfileDescribeReadsOnlyDeclaredPolicy(t *testing.T) {
-	path, root := commandFixture(t, true)
+	path, root, d := commandFixture(t, true)
 	t.Setenv("PATH", "")
 	t.Setenv("SI_PROVIDER_FAIL", "1")
 	t.Chdir(root)
@@ -58,7 +58,7 @@ func TestProfileDescribeReadsOnlyDeclaredPolicy(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	code, out, stderr := invoke("profile", "describe", "--config", path, "--profile", "task")
+	code, out, stderr := invoke(d, "profile", "describe", "--config", path, "--profile", "task")
 	if code != 0 || stderr != "" {
 		t.Fatalf("profile describe: code=%d stdout=%q stderr=%q", code, out, stderr)
 	}
@@ -83,7 +83,7 @@ func TestProfileDescribeReadsOnlyDeclaredPolicy(t *testing.T) {
 }
 
 func TestProfileInspectionKeepsUnrelatedRemoteDeclarationsUnresolved(t *testing.T) {
-	path, _ := commandFixture(t, true)
+	path, _, d := commandFixture(t, true)
 	t.Setenv("PATH", "")
 	contents := `{
 		"storage":{"type":"invalid","password":"PASSWORD_SENTINEL"},
@@ -98,13 +98,13 @@ func TestProfileInspectionKeepsUnrelatedRemoteDeclarationsUnresolved(t *testing.
 		t.Fatal(err)
 	}
 
-	code, out, stderr := invoke("profile", "list", "--config", path)
+	code, out, stderr := invoke(d, "profile", "list", "--config", path)
 	if code != 0 || stderr != "" {
 		t.Fatalf("list depended on remote validity: %d %q", code, stderr)
 	}
 	assertJSONResponse(t, out, `{"schema_version":1,"profiles":["local","remote"]}`)
 
-	code, out, stderr = invoke("profile", "describe", "--config", path, "--profile", "local")
+	code, out, stderr = invoke(d, "profile", "describe", "--config", path, "--profile", "local")
 	if code != 0 || stderr != "" {
 		t.Fatalf("local describe depended on remote validity: %d %q", code, stderr)
 	}
@@ -118,7 +118,7 @@ func TestProfileInspectionKeepsUnrelatedRemoteDeclarationsUnresolved(t *testing.
 		}
 	}`)
 
-	code, out, stderr = invoke("profile", "describe", "--config", path, "--profile", "remote")
+	code, out, stderr = invoke(d, "profile", "describe", "--config", path, "--profile", "remote")
 	if code != 1 || out != "" {
 		t.Fatalf("remote describe accepted invalid declarations: %d %q", code, out)
 	}
@@ -133,15 +133,15 @@ func TestProfileInspectionKeepsUnrelatedRemoteDeclarationsUnresolved(t *testing.
 }
 
 func TestProfileListDoesNotInventLegacyProfiles(t *testing.T) {
-	path, _ := commandFixture(t, false)
+	path, _, d := commandFixture(t, false)
 	t.Setenv("PATH", "")
-	code, out, stderr := invoke("profile", "list", "--config", path)
+	code, out, stderr := invoke(d, "profile", "list", "--config", path)
 	if code != 0 || stderr != "" {
 		t.Fatalf("legacy list: %d %q", code, stderr)
 	}
 	assertJSONResponse(t, out, `{"schema_version":1,"profiles":[]}`)
 
-	code, out, stderr = invoke("profile", "describe", "--config", path, "--profile", "default")
+	code, out, stderr = invoke(d, "profile", "describe", "--config", path, "--profile", "default")
 	if code != 1 || out != "" {
 		t.Fatal("description invented a legacy default profile")
 	}
@@ -151,7 +151,7 @@ func TestProfileListDoesNotInventLegacyProfiles(t *testing.T) {
 }
 
 func TestProfileInspectionUsageErrorsAreSafeJSON(t *testing.T) {
-	path, _ := commandFixture(t, true)
+	path, _, d := commandFixture(t, true)
 	tests := []struct {
 		name string
 		args []string
@@ -167,7 +167,7 @@ func TestProfileInspectionUsageErrorsAreSafeJSON(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			code, out, stderr := invoke(tt.args...)
+			code, out, stderr := invoke(d, tt.args...)
 			if code != 2 || out != "" {
 				t.Fatalf("usage code=%d stdout=%q", code, out)
 			}
@@ -181,7 +181,7 @@ func TestProfileInspectionUsageErrorsAreSafeJSON(t *testing.T) {
 func TestProfileInspectionHelpDoesNotReadConfiguration(t *testing.T) {
 	for _, command := range []string{"list", "describe"} {
 		t.Run(command, func(t *testing.T) {
-			code, out, stderr := invoke("profile", command, "--config", filepath.Join(t.TempDir(), "missing.json"), "--help")
+			code, out, stderr := invoke(productionDeps(), "profile", command, "--config", filepath.Join(t.TempDir(), "missing.json"), "--help")
 			if code != 0 || out != "" || !strings.Contains(stderr, "Usage of secret_inject profile "+command+":") {
 				t.Fatalf("inspection help: code=%d stdout=%q stderr=%q", code, out, stderr)
 			}
@@ -205,7 +205,7 @@ func TestProfileInspectionConfigurationErrorsAreSafeJSON(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			code, out, stderr := invoke("profile", "list", "--config", path)
+			code, out, stderr := invoke(productionDeps(), "profile", "list", "--config", path)
 			if code != 1 || out != "" {
 				t.Fatal("invalid configuration produced a result")
 			}
@@ -217,7 +217,7 @@ func TestProfileInspectionConfigurationErrorsAreSafeJSON(t *testing.T) {
 }
 
 func TestProfileInspectionWriterFailures(t *testing.T) {
-	path, _ := commandFixture(t, true)
+	path, _, d := commandFixture(t, true)
 	for _, command := range []string{"list", "describe"} {
 		t.Run(command, func(t *testing.T) {
 			args := []string{"profile", command, "--config", path}
@@ -225,7 +225,7 @@ func TestProfileInspectionWriterFailures(t *testing.T) {
 				args = append(args, "--profile", "task")
 			}
 			var stderr bytes.Buffer
-			if code := runCLI(args, shortWriter{}, &stderr); code != 1 {
+			if code := runCLI(d, args, shortWriter{}, &stderr); code != 1 {
 				t.Fatalf("short stdout write: status %d", code)
 			}
 			assertJSONResponse(t, stderr.String(), `{"schema_version":1,"error":{
@@ -234,10 +234,10 @@ func TestProfileInspectionWriterFailures(t *testing.T) {
 		})
 	}
 	var stdout bytes.Buffer
-	if code := runCLI([]string{"profile", "list", "--BAD_FLAG"}, &stdout, shortWriter{}); code != 1 || stdout.Len() != 0 {
+	if code := runCLI(d, []string{"profile", "list", "--BAD_FLAG"}, &stdout, shortWriter{}); code != 1 || stdout.Len() != 0 {
 		t.Fatal("failed error delivery reported success or produced stdout")
 	}
-	if code := runCLI([]string{"profile", "describe", "--help"}, &stdout, shortWriter{}); code != 1 || stdout.Len() != 0 {
+	if code := runCLI(d, []string{"profile", "describe", "--help"}, &stdout, shortWriter{}); code != 1 || stdout.Len() != 0 {
 		t.Fatal("failed help delivery reported success or produced stdout")
 	}
 }
@@ -251,7 +251,7 @@ func TestProfileDescribeRejectsUnknownProviderWithoutEcho(t *testing.T) {
 	if err := os.WriteFile(path, []byte(contents), 0600); err != nil {
 		t.Fatal(err)
 	}
-	code, out, stderr := invoke("profile", "describe", "--config", path, "--profile", "remote")
+	code, out, stderr := invoke(productionDeps(), "profile", "describe", "--config", path, "--profile", "remote")
 	if code != 1 || out != "" {
 		t.Fatal("unknown provider produced a description")
 	}

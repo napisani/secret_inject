@@ -17,7 +17,7 @@ func SourceScope(sources map[string]json.RawMessage, sequence []string) (string,
 	if err != nil {
 		return "", err
 	}
-	canonical := make(map[string]any, len(sources))
+	canonical := make(map[string]json.RawMessage, len(sources))
 	for name, raw := range sources {
 		decoder := json.NewDecoder(bytes.NewReader(raw))
 		decoder.UseNumber()
@@ -29,12 +29,16 @@ func SourceScope(sources map[string]json.RawMessage, sequence []string) (string,
 		if err := decoder.Decode(&trailing); err != io.EOF {
 			return "", errors.New("unexpected trailing source configuration")
 		}
-		canonical[name] = value
+		// Re-encoding a decoded value sorts its keys and drops whitespace, so
+		// the scope depends only on what the definition says.
+		if canonical[name], err = json.Marshal(value); err != nil {
+			return "", errors.New("cannot encode source scope")
+		}
 	}
 	payload := struct {
-		Version int            `json:"version"`
-		Sources map[string]any `json:"sources"`
-		Order   []string       `json:"order"`
+		Version int                        `json:"version"`
+		Sources map[string]json.RawMessage `json:"sources"`
+		Order   []string                   `json:"order"`
 	}{
 		Version: 1,
 		Sources: canonical,

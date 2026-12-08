@@ -22,7 +22,7 @@ func TestMain(m *testing.M) {
 		os.Exit(37)
 	}
 	if os.Getenv("SECRET_INJECT_TEST_RUN") == "1" {
-		os.Exit(runCLI(os.Args[1:], os.Stdout, os.Stderr))
+		os.Exit(runCLI(productionDeps(), os.Args[1:], os.Stdout, os.Stderr))
 	}
 	name := filepath.Base(os.Args[0])
 	if os.Getenv("SECRET_INJECT_FAKE_PROVIDER") == "1" && (name == "doppler" || name == "op") {
@@ -61,9 +61,12 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-func commandFixture(t *testing.T, profiles bool) (string, string) {
+// commandFixture writes a config, the provider fakes it runs and the
+// directories it uses, and returns them with deps whose protected store and
+// providers are fakes.
+func commandFixture(t *testing.T, profiles bool) (string, string, deps) {
 	t.Helper()
-	installProtectedFixture(t)
+	d := protectedDeps(t)
 	root := t.TempDir()
 	for _, name := range []string{"home", "cache", "state", "tmp", "bin"} {
 		if err := os.Mkdir(filepath.Join(root, name), 0700); err != nil {
@@ -118,17 +121,17 @@ func commandFixture(t *testing.T, profiles bool) (string, string) {
 	if err := os.WriteFile(path, data, 0600); err != nil {
 		t.Fatal(err)
 	}
-	return path, root
+	return path, root, d
 }
 
-func invoke(args ...string) (int, string, string) {
+func invoke(d deps, args ...string) (int, string, string) {
 	var out, stderr bytes.Buffer
-	code := runCLI(args, &out, &stderr)
+	code := runCLI(d, args, &out, &stderr)
 	return code, out.String(), stderr.String()
 }
 
 func TestCommandValidationAndWriterFailures(t *testing.T) {
-	path, _ := commandFixture(t, true)
+	path, _, d := commandFixture(t, true)
 	for _, args := range [][]string{
 		{"--config", path, "--profile", "unknown"},
 		{"--config", path, "--profile", ""},
@@ -137,7 +140,7 @@ func TestCommandValidationAndWriterFailures(t *testing.T) {
 		{"profile", "check", "--config", path},
 		{"profile", "check", "--config", path, "--profile", "task", "--output", "json"},
 	} {
-		code, out, _ := invoke(args...)
+		code, out, _ := invoke(d, args...)
 		if code != 1 || out != "" {
 			t.Fatalf("invalid flags produced result: %v", args)
 		}
@@ -147,7 +150,7 @@ func TestCommandValidationAndWriterFailures(t *testing.T) {
 		t.Fatal("validation touched storage")
 	}
 	var stderr bytes.Buffer
-	if code := runCLI([]string{"--config", path, "--profile", "task"}, shortWriter{}, &stderr); code != 1 || !strings.Contains(stderr.String(), "write failed") {
+	if code := runCLI(d, []string{"--config", path, "--profile", "task"}, shortWriter{}, &stderr); code != 1 || !strings.Contains(stderr.String(), "write failed") {
 		t.Fatal("stdout short write was ignored")
 	}
 }
@@ -157,13 +160,11 @@ type shortWriter struct{}
 func (shortWriter) Write(p []byte) (int, error) { return 0, nil }
 
 func TestFreshFetchDoesNotRequireReleaseCertification(t *testing.T) {
-	path, root := commandFixture(t, true)
-	previous := fetchRemoteProvider
-	fetchRemoteProvider = nil
-	t.Cleanup(func() { fetchRemoteProvider = previous })
+	path, root, d := commandFixture(t, true)
+	d.fetchRemote = nil
 	marker := filepath.Join(root, "provider-started")
 	t.Setenv("SECRET_INJECT_PROVIDER_MARKER", marker)
-	code, out, stderr := invoke("--config", path, "--profile", "task", "--output", "json")
+	code, out, stderr := invoke(d, "--config", path, "--profile", "task", "--output", "json")
 	if code != 0 || stderr != "" {
 		t.Fatalf("local fresh fetch failed: code=%d stderr=%q", code, stderr)
 	}
@@ -177,29 +178,27 @@ func TestFreshFetchDoesNotRequireReleaseCertification(t *testing.T) {
 }
 
 func TestCacheHitDoesNotNeedInstalledProviders(t *testing.T) {
-	path, _ := commandFixture(t, true)
-	if code, _, stderr := invoke("--config", path, "--profile", "task"); code != 0 {
+	path, _, d := commandFixture(t, true)
+	if code, _, stderr := invoke(d, "--config", path, "--profile", "task"); code != 0 {
 		t.Fatal(stderr)
 	}
 	t.Setenv("PATH", "")
-	previous := fetchRemoteProvider
-	fetchRemoteProvider = nil
-	t.Cleanup(func() { fetchRemoteProvider = previous })
-	if code, _, stderr := invoke("--config", path, "--profile", "task"); code != 0 {
+	d.fetchRemote = nil
+	if code, _, stderr := invoke(d, "--config", path, "--profile", "task"); code != 0 {
 		t.Fatal("cache hit executed provider preparation:", stderr)
 	}
 }
 
 func TestSourceChangesAndExpiryNeverReuseStaleCache(t *testing.T) {
-	path, _ := commandFixture(t, true)
-	if code, _, err := invoke("--config", path, "--profile", "task"); code != 0 {
+	path, _, d := commandFixture(t, true)
+	if code, _, err := invoke(d, "--config", path, "--profile", "task"); code != 0 {
 		t.Fatal(err)
 	}
 	t.Setenv("SI_PROVIDER_FAIL", "1")
-	if code, _, err := invoke("--config", path, "--profile", "shell"); code != 0 {
+	if code, _, err := invoke(d, "--config", path, "--profile", "shell"); code != 0 {
 		t.Fatal("profiles did not share full cache:", err)
 	}
-	code, out, _ := invoke("--config", path, "--profile", "task", "--ttl", "0s")
+	code, out, _ := invoke(d, "--config", path, "--profile", "task", "--ttl", "0s")
 	if code != 1 || out != "" {
 		t.Fatal("expired cache silently reused")
 	}
@@ -214,20 +213,20 @@ func TestSourceChangesAndExpiryNeverReuseStaleCache(t *testing.T) {
 	if err := os.WriteFile(path, changed, 0600); err != nil {
 		t.Fatal(err)
 	}
-	code, out, _ = invoke("--config", path, "--profile", "task")
+	code, out, _ = invoke(d, "--config", path, "--profile", "task")
 	if code != 1 || out != "" {
 		t.Fatal("different sources reused another cache")
 	}
 }
 
 func TestCheckCleanReportAndUnavailableDebug(t *testing.T) {
-	path, root := commandFixture(t, true)
-	code, out, stderr := invoke("profile", "check", "--config", path, "--profile", "shell")
+	path, root, d := commandFixture(t, true)
+	code, out, stderr := invoke(d, "profile", "check", "--config", path, "--profile", "shell")
 	if code != 0 || stderr != "" || out != "{\"profile\":\"shell\",\"missing_includes\":[]}\n" {
 		t.Fatalf("exclude report: %d %q %q", code, out, stderr)
 	}
 	t.Setenv("XDG_STATE_HOME", "relative")
-	code, out, _ = invoke("--config", path, "--profile", "task", "--debug")
+	code, out, _ = invoke(d, "--config", path, "--profile", "task", "--debug")
 	if code != 1 || out != "" {
 		t.Fatal("unavailable requested debug did not stop output")
 	}
@@ -237,7 +236,7 @@ func TestCheckCleanReportAndUnavailableDebug(t *testing.T) {
 }
 
 func TestProfileCheckHelpUsesCommandName(t *testing.T) {
-	code, out, stderr := invoke("profile", "check", "--help")
+	code, out, stderr := invoke(productionDeps(), "profile", "check", "--help")
 	if code != 0 || out != "" {
 		t.Fatalf("help code=%d stdout=%q", code, out)
 	}
@@ -247,8 +246,8 @@ func TestProfileCheckHelpUsesCommandName(t *testing.T) {
 }
 
 func TestProfileSelectionRequiredBeforeStorage(t *testing.T) {
-	path, _ := commandFixture(t, true)
-	code, out, stderr := invoke("--config", path)
+	path, _, d := commandFixture(t, true)
+	code, out, stderr := invoke(d, "--config", path)
 	if code != 1 || out != "" || !strings.Contains(stderr, "--profile") {
 		t.Fatalf("code=%d out=%q stderr=%q", code, out, stderr)
 	}
@@ -259,16 +258,16 @@ func TestProfileSelectionRequiredBeforeStorage(t *testing.T) {
 }
 
 func TestLegacyAndProfiledCommandFlows(t *testing.T) {
-	path, root := commandFixture(t, false)
-	code, out, stderr := invoke("--config", path, "--output", "json")
+	path, root, d := commandFixture(t, false)
+	code, out, stderr := invoke(d, "--config", path, "--output", "json")
 	if code != 0 || stderr != "" || strings.Contains(out, "BOOTSTRAP_SENTINEL") || !strings.Contains(out, "FETCHED_SENTINEL") {
 		t.Fatalf("legacy export failed: %d %q", code, stderr)
 	}
 	if _, err := os.Stat(filepath.Join(root, "state", "secret_inject")); !os.IsNotExist(err) {
 		t.Fatal("non-debug invocation created logs")
 	}
-	path, root = commandFixture(t, true)
-	code, out, stderr = invoke("--config", path, "--profile", "task", "--output", "json", "--debug")
+	path, root, d = commandFixture(t, true)
+	code, out, stderr = invoke(d, "--config", path, "--profile", "task", "--output", "json", "--debug")
 	if code != 0 || stderr != "" {
 		t.Fatalf("profile export: %d %q", code, stderr)
 	}
@@ -292,11 +291,11 @@ func TestLegacyAndProfiledCommandFlows(t *testing.T) {
 		}
 	}
 	t.Setenv("SI_PROVIDER_FAIL", "1")
-	code, out, stderr = invoke("profile", "check", "--config", path, "--profile", "task")
+	code, out, stderr = invoke(d, "profile", "check", "--config", path, "--profile", "task")
 	if code != 2 || stderr != "" || out != "{\"profile\":\"task\",\"missing_includes\":[\"MISSING_*\"]}\n" {
 		t.Fatalf("cached check: %d %q %q", code, out, stderr)
 	}
-	code, out, stderr = invoke("profile", "check", "--config", path, "--profile", "task", "--force", "--debug")
+	code, out, stderr = invoke(d, "profile", "check", "--config", path, "--profile", "task", "--force", "--debug")
 	if code != 1 || out != "" || strings.Contains(stderr, "RAW_SECRET_SENTINEL") {
 		t.Fatalf("unsafe provider failure: %d %q %q", code, out, stderr)
 	}
@@ -304,11 +303,11 @@ func TestLegacyAndProfiledCommandFlows(t *testing.T) {
 	if err != nil || strings.Contains(string(log), "RAW_SECRET_SENTINEL") || !strings.Contains(string(log), "provider-failed") {
 		t.Fatal("unsafe or missing provider-failure diagnostic")
 	}
-	code, out, stderr = invoke("--config", path, "--clean")
+	code, out, stderr = invoke(d, "--config", path, "--clean")
 	if code != 0 || stderr != "" {
 		t.Fatalf("cleanup: %d %q", code, stderr)
 	}
-	code, out, _ = invoke("--config", path, "--profile", "task", "--output", "json")
+	code, out, _ = invoke(d, "--config", path, "--profile", "task", "--output", "json")
 	if code != 1 || out != "" {
 		t.Fatal("cleanup failed to remove scoped snapshot")
 	}

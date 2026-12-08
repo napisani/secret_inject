@@ -476,7 +476,7 @@ func (s *RecordStore) cleanSnapshots(ctx context.Context) error {
 	return s.removeRoleChunks(ctx, strings.TrimSuffix(workloadPrefix, "/"))
 }
 
-func decodeRecord(data []byte, target any, keys ...string) error {
+func decodeRecord[T any](data []byte, target *T, keys ...string) error {
 	fields, err := jsonobject.Decode(data)
 	if err != nil || len(fields) != len(keys) {
 		return ErrRecordCorrupt

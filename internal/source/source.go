@@ -21,11 +21,17 @@ type Source interface {
 	IsEnabled() bool
 }
 
-var sourceRegistry = map[string]func() Source{}
+// sourceRegistry makes each provider's source, reaching its CLI through
+// the commands given.
+var sourceRegistry = map[string]func(commands) Source{
+	"doppler":     func(c commands) Source { s := NewDoppler(); s.commands = c; return s },
+	"onepassword": func(c commands) Source { s := NewOnePassword(); s.commands = c; return s },
+	"bitwarden":   func(c commands) Source { s := NewBitwarden(); s.commands = c; return s },
+}
 
 // decodeSourceConfig decodes raw into dst. It reports false, with no error,
 // when the source is unconfigured (nil or JSON null).
-func decodeSourceConfig(raw json.RawMessage, dst any) (bool, error) {
+func decodeSourceConfig[T any](raw json.RawMessage, dst *T) (bool, error) {
 	trimmed := bytes.TrimSpace(raw)
 	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
 		return false, nil
@@ -34,13 +40,6 @@ func decodeSourceConfig(raw json.RawMessage, dst any) (bool, error) {
 		return false, fmt.Errorf("invalid config: %w", err)
 	}
 	return true, nil
-}
-
-func registerSource(name string, factory func() Source) {
-	if _, exists := sourceRegistry[name]; exists {
-		panic(fmt.Sprintf("source %s already registered", name))
-	}
-	sourceRegistry[name] = factory
 }
 
 // ResolveSourceOrder orders sourcesConfig's keys by sequence, appending any
@@ -99,9 +98,9 @@ func DeclaredSourceOrder(sourcesConfig map[string]json.RawMessage, sequence []st
 	return declared, nil
 }
 
-// LoadAll instantiates and initializes every configured source, in the order
+// loadAll instantiates and initializes every configured source, in the order
 // given by sequence (any sources sequence omits are appended, sorted).
-func LoadAll(sourcesConfig map[string]json.RawMessage, sequence []string) ([]Source, error) {
+func loadAll(sourcesConfig map[string]json.RawMessage, sequence []string, cmds commands) ([]Source, error) {
 	if len(sourcesConfig) == 0 {
 		return nil, nil
 	}
@@ -118,7 +117,7 @@ func LoadAll(sourcesConfig map[string]json.RawMessage, sequence []string) ([]Sou
 			return nil, fmt.Errorf("unknown source %q", key)
 		}
 
-		instance := factory()
+		instance := factory(cmds)
 		if err := instance.Init(sourcesConfig[key]); err != nil {
 			return nil, fmt.Errorf("initializing source %s: %w", key, err)
 		}

@@ -20,9 +20,17 @@ clean:
 install:
 	go install -ldflags "$(LDFLAGS)" ./cmd/secret_inject
 
+# anti-slop-go's go/analysis rules, all fourteen: the standalone binary
+# reads no config file, so every rule runs.
+ANTISLOP_VERSION := v1.4.1
+ANTISLOP := go run github.com/JacobJNilsson/anti-slop-go/cmd/antislop@$(ANTISLOP_VERSION)
+
+lint:
+	$(ANTISLOP) ./...
+
 # Recompute flake.nix's vendorHash after a go.mod/go.sum change (see
 # scripts/update-vendor-hash.sh for how).
 update-vendor-hash:
 	./scripts/update-vendor-hash.sh
 
-.PHONY: all build test clean install update-vendor-hash
+.PHONY: all build test lint clean install update-vendor-hash

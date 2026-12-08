@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/napisani/secret_inject/internal/leaktest"
+
 	"github.com/napisani/secret_inject/internal/source"
 )
 
@@ -72,7 +74,7 @@ func TestPlanCredentialsRejectsInvalidBindings(t *testing.T) {
 			if !errors.Is(err, source.ErrCredentialBinding) || plan != nil {
 				t.Fatalf("invalid binding produced plan=%#v err=%v", plan, err)
 			}
-			if strings.Contains(err.Error(), "PRIVATE_BINDING_SENTINEL") {
+			if leaktest.Discloses(err, "PRIVATE_BINDING_SENTINEL") {
 				t.Fatal("binding error exposed input")
 			}
 		})
@@ -103,7 +105,7 @@ func TestPlanCredentialsRejectsInvalidSourceDeclarations(t *testing.T) {
 			if !errors.Is(err, source.ErrCredentialBinding) || plan != nil {
 				t.Fatalf("invalid source declarations produced plan=%#v err=%v", plan, err)
 			}
-			if strings.Contains(err.Error(), "PRIVATE_BINDING_SENTINEL") {
+			if leaktest.Discloses(err, "PRIVATE_BINDING_SENTINEL") {
 				t.Fatal("source declaration error exposed input")
 			}
 		})

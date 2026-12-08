@@ -20,8 +20,6 @@ type enrollmentInput interface {
 }
 type stdinEnrollment struct{}
 
-var enrollmentTerminal enrollmentInput = stdinEnrollment{}
-
 func (stdinEnrollment) Available() bool { return term.IsTerminal(int(os.Stdin.Fd())) }
 func (stdinEnrollment) ReadToken() (string, error) {
 	tty, err := os.OpenFile("/dev/tty", os.O_WRONLY, 0)
@@ -52,7 +50,7 @@ type credentialReceipt struct {
 	Operation     string                     `json:"operation"`
 }
 
-func credentialCommand(argv []string, stdout, stderr io.Writer) int {
+func credentialCommand(d deps, argv []string, stdout, stderr io.Writer) int {
 	if len(argv) == 0 {
 		return reportCommandFailure(stderr, failureUsage)
 	}
@@ -84,7 +82,7 @@ func credentialCommand(argv []string, stdout, stderr io.Writer) int {
 	if err != nil || fs.NArg() != 0 || operation != "list" && !source.ValidCredentialName(name) || operation == "set" && !source.KnownProvider(provider) {
 		return reportCommandFailure(stderr, failureUsage)
 	}
-	if operation == "set" && !enrollmentTerminal.Available() {
+	if operation == "set" && !d.enrollment.Available() {
 		return reportCommandFailure(stderr, failureUsage)
 	}
 	cfg, err := config.ReadConfig(*filename)
@@ -104,7 +102,7 @@ func credentialCommand(argv []string, stdout, stderr io.Writer) int {
 		ctx, stop = commandContext()
 		defer stop()
 	}
-	store, err := openProtectedStore(ctx, cfg.Storage, policy)
+	store, err := d.openStore(ctx, cfg.Storage, policy)
 	if err != nil {
 		return reportCommandFailure(stderr, preparationFailure(ctx, err))
 	}
@@ -136,7 +134,7 @@ func credentialCommand(argv []string, stdout, stderr io.Writer) int {
 				return fail(storage.ErrCredentialProviderMismatch)
 			}
 		}
-		value, err := enrollmentTerminal.ReadToken()
+		value, err := d.enrollment.ReadToken()
 		if err != nil {
 			return fail(errors.New("enrollment input failed"))
 		}
@@ -171,7 +169,7 @@ func credentialCommand(argv []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
-func storeCommand(argv []string, stdout, stderr io.Writer) int {
+func storeCommand(d deps, argv []string, stdout, stderr io.Writer) int {
 	if len(argv) == 0 || argv[0] != "prepare" {
 		return reportCommandFailure(stderr, failureUsage)
 	}
@@ -196,7 +194,7 @@ func storeCommand(argv []string, stdout, stderr io.Writer) int {
 	if err := storage.ValidateNativeConfig(cfg.Storage); err != nil {
 		return reportCommandFailure(stderr, failureStoreUnavailable)
 	}
-	store, err := openProtectedStore(context.Background(), cfg.Storage, storage.InteractiveSetup)
+	store, err := d.openStore(context.Background(), cfg.Storage, storage.InteractiveSetup)
 	if err != nil {
 		return reportCommandFailure(stderr, preparationFailure(context.Background(), err))
 	}

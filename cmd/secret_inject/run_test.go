@@ -23,7 +23,7 @@ func TestRunUsageRequiresExplicitProfileAndLiteralSeparator(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			code, out, stderr := invoke(tt.args...)
+			code, out, stderr := invoke(productionDeps(), tt.args...)
 			if code != 2 || out != "" {
 				t.Fatal("invalid run invocation accepted")
 			}
@@ -33,11 +33,9 @@ func TestRunUsageRequiresExplicitProfileAndLiteralSeparator(t *testing.T) {
 }
 
 func TestRunMissingTargetDoesNotResolveRemoteSecrets(t *testing.T) {
-	path, _ := commandFixture(t, true)
-	previous := fetchRemoteProvider
-	fetchRemoteProvider = nil
-	t.Cleanup(func() { fetchRemoteProvider = previous })
-	code, out, stderr := invoke("run", "--config", path, "--profile", "task", "--", "MISSING_TARGET_SENTINEL")
+	path, _, d := commandFixture(t, true)
+	d.fetchRemote = nil
+	code, out, stderr := invoke(d, "run", "--config", path, "--profile", "task", "--", "MISSING_TARGET_SENTINEL")
 	if code != 127 || out != "" || strings.Contains(stderr, "SENTINEL") || !strings.Contains(stderr, "executable_not_found") {
 		t.Fatalf("unsafe target lookup failure code=%d stderr=%q", code, stderr)
 	}
@@ -53,11 +51,10 @@ func TestRunExecFailureNeverFallsBackToShell(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	previous := replaceProcess
-	t.Cleanup(func() { replaceProcess = previous })
 	calls := 0
-	replaceProcess = func(string, []string, []string) error { calls++; return syscall.ENOEXEC }
-	code, out, stderr := invoke("run", "--config", path, "--profile", "task", "--", binary)
+	d := productionDeps()
+	d.replaceProcess = func(string, []string, []string) error { calls++; return syscall.ENOEXEC }
+	code, out, stderr := invoke(d, "run", "--config", path, "--profile", "task", "--", binary)
 	if code != 126 || out != "" || calls != 1 || !strings.Contains(stderr, "executable_not_executable") {
 		t.Fatal("exec-format failure used fallback execution")
 	}
@@ -100,10 +97,9 @@ func TestRunInheritsAndOverlaysWithoutConsumingTargetArguments(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	previous := replaceProcess
-	t.Cleanup(func() { replaceProcess = previous })
 	called := false
-	replaceProcess = func(target string, argv, env []string) error {
+	d := productionDeps()
+	d.replaceProcess = func(target string, argv, env []string) error {
 		called = true
 		if target != binary || !reflect.DeepEqual(argv, []string{binary, "--literal-target-flag", "ARGUMENT_SENTINEL"}) {
 			t.Fatal("target argv changed")
@@ -118,7 +114,7 @@ func TestRunInheritsAndOverlaysWithoutConsumingTargetArguments(t *testing.T) {
 		}
 		return nil
 	}
-	code, out, stderr := invoke("run", "--config", path, "--profile", "task", "--", binary, "--literal-target-flag", "ARGUMENT_SENTINEL")
+	code, out, stderr := invoke(d, "run", "--config", path, "--profile", "task", "--", binary, "--literal-target-flag", "ARGUMENT_SENTINEL")
 	if code != 0 || out != "" || stderr != "" || !called {
 		t.Fatalf("run code=%d stderr=%q", code, stderr)
 	}

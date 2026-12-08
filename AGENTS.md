@@ -10,6 +10,9 @@ Prefer the `make` targets over invoking `go` directly.
 
 - Build: `make build` (binary `secret_inject` via `./cmd/secret_inject`; embeds version/commit/date ldflags).
 - Test: `make test` (`go test -v ./...`).
+- Lint: `make lint` runs every anti-slop-go rule. Fix a finding rather than
+  escaping it; where a justification is the honest answer, write the comment
+  the rule names (`SAFETY:`, `PANICS:`, `CONTRACT:`).
 - Install: `make install` (`go install` into `$GOBIN`).
 - Clean: `make clean`.
 - Nix dev shell: `nix develop` (also `shell.nix`/`default.nix` for legacy nix).

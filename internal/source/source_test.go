@@ -5,41 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/napisani/secret_inject/internal/secret"
 )
-
-func withPatchedGlobals(run func(string, []string, ...string) ([]byte, error), look func(string) (string, error)) func() {
-	originalRun := runCLICommand
-	originalLookup := lookupBinary
-	if run != nil {
-		runCLICommand = run
-	}
-	if look != nil {
-		lookupBinary = look
-	}
-	return func() {
-		runCLICommand = originalRun
-		lookupBinary = originalLookup
-	}
-}
-
-// rawSources marshals each source's config the way ReadConfig would hand it
-// to LoadAll.
-func rawSources(t *testing.T, cfg map[string]any) map[string]json.RawMessage {
-	t.Helper()
-	raw := make(map[string]json.RawMessage, len(cfg))
-	for name, value := range cfg {
-		encoded, err := json.Marshal(value)
-		if err != nil {
-			t.Fatalf("marshal %s config: %v", name, err)
-		}
-		raw[name] = encoded
-	}
-	return raw
-}
 
 func hasEnvVar(env []string, key string, value string) bool {
 	target := fmt.Sprintf("%s=%s", key, value)
@@ -47,40 +16,28 @@ func hasEnvVar(env []string, key string, value string) bool {
 }
 
 func TestLoadAllReturnsErrorForUnknownSource(t *testing.T) {
-	cfg := map[string]any{
-		"unknown": map[string]any{},
+	cfg := map[string]json.RawMessage{
+		"unknown": json.RawMessage(`{}`),
 	}
 
-	if _, err := LoadAll(rawSources(t, cfg), nil); err == nil {
+	if _, err := loadAll(cfg, nil, commands{}); err == nil {
 		t.Fatalf("expected error for unknown source")
 	}
 }
 
 func TestLoadAllRespectsSequence(t *testing.T) {
 	sequence := []string{"onepassword", "doppler"}
-	cfg := map[string]any{
-		"doppler": map[string]any{
-			"project": "proj",
-			"env":     "dev",
-		},
-		"onepassword": map[string]any{
-			"secrets": map[string]any{
-				"API_KEY": "op://vault/item/password",
-			},
-		},
-		"bitwarden": map[string]any{
-			"secrets": map[string]any{
-				"DB_PASSWORD": "123",
-			},
-		},
+	cfg := map[string]json.RawMessage{
+		"doppler":     json.RawMessage(`{"project":"proj","env":"dev"}`),
+		"onepassword": json.RawMessage(`{"secrets":{"API_KEY":"op://vault/item/password"}}`),
+		"bitwarden":   json.RawMessage(`{"secrets":{"DB_PASSWORD":"123"}}`),
 	}
 
-	cleanup := withPatchedGlobals(nil, func(string) (string, error) {
+	cmds := commands{look: func(string) (string, error) {
 		return "/usr/bin/mock", nil
-	})
-	defer cleanup()
+	}}
 
-	sources, err := LoadAll(rawSources(t, cfg), sequence)
+	sources, err := loadAll(cfg, sequence, cmds)
 	if err != nil {
 		t.Fatalf("LoadAll failed: %v", err)
 	}
@@ -101,16 +58,11 @@ func TestLoadAllRespectsSequence(t *testing.T) {
 }
 
 func TestOnePasswordSourceFetchesSecrets(t *testing.T) {
-	cfg := map[string]any{
-		"onepassword": map[string]any{
-			"secrets": map[string]any{
-				"API_KEY":  "op://vault/item/password",
-				"USERNAME": "op://vault/item/username",
-			},
-		},
+	cfg := map[string]json.RawMessage{
+		"onepassword": json.RawMessage(`{"secrets":{"API_KEY":"op://vault/item/password","USERNAME":"op://vault/item/username"}}`),
 	}
 
-	cleanup := withPatchedGlobals(func(name string, env []string, args ...string) ([]byte, error) {
+	cmds := commands{run: func(name string, env []string, args ...string) ([]byte, error) {
 		if name != "op" {
 			return nil, fmt.Errorf("unexpected binary %s", name)
 		}
@@ -129,12 +81,11 @@ func TestOnePasswordSourceFetchesSecrets(t *testing.T) {
 		default:
 			return nil, fmt.Errorf("unexpected reference %s", args[1])
 		}
-	}, func(string) (string, error) {
+	}, look: func(string) (string, error) {
 		return "/usr/bin/op", nil
-	})
-	defer cleanup()
+	}}
 
-	sources, err := LoadAll(rawSources(t, cfg), nil)
+	sources, err := loadAll(cfg, nil, cmds)
 	if err != nil {
 		t.Fatalf("LoadAll failed: %v", err)
 	}
@@ -173,38 +124,25 @@ func TestOnePasswordSourceFetchesSecrets(t *testing.T) {
 }
 
 func TestOnePasswordInitMissingCLI(t *testing.T) {
-	cfg := map[string]any{
-		"onepassword": map[string]any{
-			"secrets": map[string]any{
-				"API_KEY": "op://vault/item/password",
-			},
-		},
+	cfg := map[string]json.RawMessage{
+		"onepassword": json.RawMessage(`{"secrets":{"API_KEY":"op://vault/item/password"}}`),
 	}
 
-	cleanup := withPatchedGlobals(nil, func(string) (string, error) {
+	cmds := commands{look: func(string) (string, error) {
 		return "", errors.New("not found")
-	})
-	defer cleanup()
+	}}
 
-	if _, err := LoadAll(rawSources(t, cfg), nil); err == nil {
+	if _, err := loadAll(cfg, nil, cmds); err == nil {
 		t.Fatalf("expected error when op CLI missing")
 	}
 }
 
 func TestBitwardenSourceFetchesByIDAndKey(t *testing.T) {
-	cfg := map[string]any{
-		"bitwarden": map[string]any{
-			"secrets": map[string]any{
-				"DB_PASSWORD": "123",
-				"API_TOKEN": map[string]any{
-					"key":        "api-token",
-					"project_id": "proj-1",
-				},
-			},
-		},
+	cfg := map[string]json.RawMessage{
+		"bitwarden": json.RawMessage(`{"secrets":{"DB_PASSWORD":"123","API_TOKEN":{"key":"api-token","project_id":"proj-1"}}}`),
 	}
 
-	cleanup := withPatchedGlobals(func(name string, env []string, args ...string) ([]byte, error) {
+	cmds := commands{run: func(name string, env []string, args ...string) ([]byte, error) {
 		if name != "bws" {
 			return nil, fmt.Errorf("unexpected binary %s", name)
 		}
@@ -221,12 +159,11 @@ func TestBitwardenSourceFetchesByIDAndKey(t *testing.T) {
 		}
 
 		return nil, fmt.Errorf("unexpected args %v", args)
-	}, func(string) (string, error) {
+	}, look: func(string) (string, error) {
 		return "/usr/bin/bws", nil
-	})
-	defer cleanup()
+	}}
 
-	sources, err := LoadAll(rawSources(t, cfg), nil)
+	sources, err := loadAll(cfg, nil, cmds)
 	if err != nil {
 		t.Fatalf("LoadAll failed: %v", err)
 	}
@@ -265,35 +202,24 @@ func TestBitwardenSourceFetchesByIDAndKey(t *testing.T) {
 }
 
 func TestBitwardenInitValidations(t *testing.T) {
-	cleanup := withPatchedGlobals(nil, func(string) (string, error) { return "/usr/bin/bws", nil })
-	defer cleanup()
+	cmds := commands{look: func(string) (string, error) { return "/usr/bin/bws", nil }}
 
-	cases := []map[string]any{
-		{
-			"bitwarden": map[string]any{
-				"secrets": map[string]any{},
-			},
-		},
-		{
-			"bitwarden": map[string]any{
-				"secrets": map[string]any{
-					"MISSING": map[string]any{},
-				},
-			},
-		},
+	cases := []map[string]json.RawMessage{
+		{"bitwarden": json.RawMessage(`{"secrets":{}}`)},
+		{"bitwarden": json.RawMessage(`{"secrets":{"MISSING":{}}}`)},
 	}
 
 	for _, cfg := range cases {
-		if _, err := LoadAll(rawSources(t, cfg), nil); err == nil {
+		if _, err := loadAll(cfg, nil, cmds); err == nil {
 			t.Fatalf("expected validation error for cfg %v", cfg)
 		}
 	}
 }
 
 func TestSourcesDisableWhenLookupFails(t *testing.T) {
-	cfg := map[string]any{}
+	cfg := map[string]json.RawMessage{}
 
-	sources, err := LoadAll(rawSources(t, cfg), nil)
+	sources, err := loadAll(cfg, nil, commands{})
 	if err != nil {
 		t.Fatalf("LoadAll unexpected error: %v", err)
 	}
@@ -303,10 +229,10 @@ func TestSourcesDisableWhenLookupFails(t *testing.T) {
 	}
 
 	// Directly instantiate to ensure IsEnabled reflects lookup failure
-	cleanup := withPatchedGlobals(nil, func(string) (string, error) { return "", errors.New("missing") })
-	defer cleanup()
+	cmds := commands{look: func(string) (string, error) { return "", errors.New("missing") }}
 
 	bw := NewBitwarden()
+	bw.commands = cmds
 	if err := bw.Init(nil); err != nil {
 		t.Fatalf("Init should ignore missing config: %v", err)
 	}
@@ -316,6 +242,7 @@ func TestSourcesDisableWhenLookupFails(t *testing.T) {
 	}
 
 	op := NewOnePassword()
+	op.commands = cmds
 	if err := op.Init(nil); err != nil {
 		t.Fatalf("Init should ignore missing config: %v", err)
 	}
@@ -326,8 +253,7 @@ func TestSourcesDisableWhenLookupFails(t *testing.T) {
 }
 
 func TestLoadAllRejectsMalformedSourceEntries(t *testing.T) {
-	cleanup := withPatchedGlobals(nil, func(string) (string, error) { return "/usr/bin/mock", nil })
-	defer cleanup()
+	cmds := commands{look: func(string) (string, error) { return "/usr/bin/mock", nil }}
 
 	cases := map[string]string{
 		"non-object source":     `{"doppler": "proj"}`,
@@ -344,7 +270,7 @@ func TestLoadAllRejectsMalformedSourceEntries(t *testing.T) {
 			if err := json.Unmarshal([]byte(doc), &cfg); err != nil {
 				t.Fatalf("bad test document: %v", err)
 			}
-			if _, err := LoadAll(cfg, nil); err == nil {
+			if _, err := loadAll(cfg, nil, cmds); err == nil {
 				t.Fatalf("expected an error for %s", doc)
 			}
 		})
@@ -357,7 +283,7 @@ func TestLoadAllSkipsNullSourceEntries(t *testing.T) {
 		t.Fatalf("bad test document: %v", err)
 	}
 
-	sources, err := LoadAll(cfg, nil)
+	sources, err := loadAll(cfg, nil, commands{})
 	if err != nil {
 		t.Fatalf("LoadAll unexpected error: %v", err)
 	}
@@ -367,12 +293,13 @@ func TestLoadAllSkipsNullSourceEntries(t *testing.T) {
 }
 
 func TestBitwardenEmptyBareIDNamesTheVariable(t *testing.T) {
-	cleanup := withPatchedGlobals(nil, func(string) (string, error) { return "/usr/bin/bws", nil })
-	defer cleanup()
+	cmds := commands{look: func(string) (string, error) { return "/usr/bin/bws", nil }}
 
 	bw := NewBitwarden()
+	bw.commands = cmds
 	err := bw.Init(json.RawMessage(`{"secrets": {"DB_PASSWORD": ""}}`))
-	if err == nil || !strings.Contains(err.Error(), "bitwarden secret id for DB_PASSWORD cannot be empty") {
+	var empty *emptySecretIDError
+	if !errors.As(err, &empty) || empty.envVar != "DB_PASSWORD" {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }

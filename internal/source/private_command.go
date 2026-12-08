@@ -18,13 +18,6 @@ import (
 
 type providerCommand func(string, []string, ...string) ([]byte, error)
 
-func sourceCommand(command providerCommand) providerCommand {
-	if command != nil {
-		return command
-	}
-	return runCLICommand
-}
-
 var providerVersionSyntax = regexp.MustCompile(`^v?[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$`)
 
 type providerContext struct {
@@ -41,7 +34,7 @@ func fetchPrivateProvider(ctx context.Context, provider string, raw json.RawMess
 	if !known {
 		return nil, ErrCredentialBinding
 	}
-	src := factory()
+	src := factory(commands{})
 	if err := src.Init(raw); err != nil {
 		return nil, &ProviderError{Provider: provider, Operation: "initialize", Kind: "configuration", ExitCode: -1}
 	}
@@ -63,11 +56,11 @@ func fetchPrivateProvider(ctx context.Context, provider string, raw json.RawMess
 	})
 	switch src := src.(type) {
 	case *Doppler:
-		src.command = run
+		src.run = run
 	case *OnePassword:
-		src.command = run
+		src.run = run
 	case *Bitwarden:
-		src.command = run
+		src.run = run
 	default:
 		return nil, ErrCredentialBinding
 	}

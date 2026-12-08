@@ -24,7 +24,7 @@ type systemdCredentials struct {
 	hostKey    string
 }
 
-func openSystemdCredentials(ctx context.Context, directory string, policy StorePolicy) (NativeByteAdapter, error) {
+func openSystemdCredentials(ctx context.Context, directory string, policy StorePolicy) (*systemdCredentials, error) {
 	var executable string
 	for _, path := range []string{systemdCredsExecutable, "/run/current-system/sw/bin/systemd-creds"} {
 		info, err := os.Stat(path)

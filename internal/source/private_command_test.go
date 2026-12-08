@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/napisani/secret_inject/internal/leaktest"
 )
 
 func TestMain(m *testing.M) {
@@ -182,7 +184,7 @@ func TestPrivateProviderVersionOutputValidation(t *testing.T) {
 			} else if !errors.Is(probeErr, ErrProviderVersion) || version != "" {
 				t.Fatal("invalid version probe was accepted")
 			}
-			if probeErr != nil && strings.Contains(probeErr.Error(), "SENTINEL") {
+			if probeErr != nil && leaktest.Discloses(probeErr, "SENTINEL") {
 				t.Fatal("version output entered an error")
 			}
 			entries, err := os.ReadDir(root)

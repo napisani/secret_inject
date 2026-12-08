@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/napisani/secret_inject/internal/leaktest"
+
 	"github.com/napisani/secret_inject/internal/privatefs"
 )
 
@@ -108,7 +110,7 @@ func TestDebugErrorsRetainCausesWithoutExposingPaths(t *testing.T) {
 	if !errors.As(err, &pathErr) {
 		t.Fatal("debug initialization discarded filesystem error cause")
 	}
-	if strings.Contains(err.Error(), blocker) {
+	if leaktest.Discloses(err, blocker) {
 		t.Fatal("debug initialization exposed private path")
 	}
 
@@ -125,7 +127,7 @@ func TestDebugErrorsRetainCausesWithoutExposingPaths(t *testing.T) {
 	if !errors.Is(err, os.ErrClosed) {
 		t.Fatal("debug writer discarded close failure cause")
 	}
-	if strings.Contains(err.Error(), root) {
+	if leaktest.Discloses(err, root) {
 		t.Fatal("debug finish exposed private path")
 	}
 }

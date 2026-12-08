@@ -26,7 +26,7 @@ type ageFiles struct {
 	identityPath, recipient string
 }
 
-func openAgeFiles(ctx context.Context, directory string, policy StorePolicy) (NativeByteAdapter, error) {
+func openAgeFiles(ctx context.Context, directory string, policy StorePolicy) (*ageFiles, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}

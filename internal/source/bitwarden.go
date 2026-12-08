@@ -40,8 +40,16 @@ func (r *bitwardenRef) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
+// emptySecretIDError is a secret given as an empty bare id, naming the
+// variable it was for.
+type emptySecretIDError struct{ envVar string }
+
+func (e *emptySecretIDError) Error() string {
+	return fmt.Sprintf("bitwarden secret id for %s cannot be empty", e.envVar)
+}
+
 type Bitwarden struct {
-	command providerCommand
+	commands
 	byID    []bitwardenSecretConfig
 	byKey   map[string][]bitwardenSecretConfig
 	enabled bool
@@ -51,10 +59,6 @@ type bitwardenSecret struct {
 	ID    string `json:"id"`
 	Key   string `json:"key"`
 	Value string `json:"value"`
-}
-
-func init() {
-	registerSource("bitwarden", func() Source { return NewBitwarden() })
 }
 
 func NewBitwarden() *Bitwarden {
@@ -84,7 +88,7 @@ func (s *Bitwarden) Init(raw json.RawMessage) error {
 		case id != "":
 			idEntries = append(idEntries, bitwardenSecretConfig{envVar: envVar, id: id})
 		case ref.bare:
-			return fmt.Errorf("bitwarden secret id for %s cannot be empty", envVar)
+			return &emptySecretIDError{envVar: envVar}
 		case key == "":
 			return fmt.Errorf("bitwarden secret config for %s must include 'id' or non-empty 'key'", envVar)
 		default:
@@ -94,7 +98,7 @@ func (s *Bitwarden) Init(raw json.RawMessage) error {
 		}
 	}
 
-	if _, err := lookupBinary("bws"); err != nil {
+	if _, err := s.lookPath("bws"); err != nil {
 		return fmt.Errorf("bitwarden CLI 'bws' not found: %w", err)
 	}
 
@@ -109,7 +113,7 @@ func (s *Bitwarden) GetAllSecrets(previous *secret.Secrets) (*secret.Secrets, er
 	env := buildCommandEnv(previous)
 
 	for _, entry := range s.byID {
-		output, err := sourceCommand(s.command)(
+		output, err := s.runCLI(
 			"bws",
 			env,
 			"secret",
@@ -134,7 +138,7 @@ func (s *Bitwarden) GetAllSecrets(previous *secret.Secrets) (*secret.Secrets, er
 			args = append(args, projectID)
 		}
 
-		output, err := sourceCommand(s.command)("bws", env, args...)
+		output, err := s.runCLI("bws", env, args...)
 		if err != nil {
 			return nil, err
 		}

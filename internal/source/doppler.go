@@ -14,13 +14,9 @@ type DopplerConfig struct {
 }
 
 type Doppler struct {
-	command providerCommand
+	commands
 	config  *DopplerConfig
 	enabled bool
-}
-
-func init() {
-	registerSource("doppler", func() Source { return NewDoppler() })
 }
 
 func NewDoppler() *Doppler {
@@ -43,7 +39,7 @@ func (s *Doppler) Init(raw json.RawMessage) error {
 		return fmt.Errorf("doppler source requires 'env' field")
 	}
 
-	if _, err := lookupBinary("doppler"); err != nil {
+	if _, err := s.lookPath("doppler"); err != nil {
 		return fmt.Errorf("doppler CLI not found: %w", err)
 	}
 
@@ -54,7 +50,7 @@ func (s *Doppler) Init(raw json.RawMessage) error {
 
 func (s *Doppler) GetAllSecrets(previous *secret.Secrets) (*secret.Secrets, error) {
 	env := buildCommandEnv(previous)
-	output, err := sourceCommand(s.command)(
+	output, err := s.runCLI(
 		"doppler",
 		env,
 		"--project",

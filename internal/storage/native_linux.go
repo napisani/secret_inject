@@ -37,10 +37,11 @@ func secretFailure(err error) error {
 	return safeStoreFailure(err)
 }
 
+// CONTRACT: dbus.BusObject.CallWithContext takes args as ...interface{}.
 func (l *linuxNative) call(ctx context.Context, path dbus.ObjectPath, method string, args ...interface{}) *dbus.Call {
 	return l.conn.Object(secretService, path).CallWithContext(ctx, method, 0, args...)
 }
-func (l *linuxNative) property(ctx context.Context, path dbus.ObjectPath, iface, name string, target interface{}) error {
+func property[T any](ctx context.Context, l *linuxNative, path dbus.ObjectPath, iface, name string, target *T) error {
 	var value dbus.Variant
 	if err := l.call(ctx, path, "org.freedesktop.DBus.Properties.Get", iface, name).Store(&value); err != nil {
 		return secretFailure(err)
@@ -75,12 +76,12 @@ func openNativeAdapter(ctx context.Context, policy StorePolicy) (NativeByteAdapt
 		return fail(ErrStoreUnavailable)
 	}
 	var collections []dbus.ObjectPath
-	if err := l.property(ctx, secretPath, secretAPI+"Service", "Collections", &collections); err != nil {
+	if err := property(ctx, l, secretPath, secretAPI+"Service", "Collections", &collections); err != nil {
 		return fail(err)
 	}
 	for _, path := range collections {
 		var label string
-		if err := l.property(ctx, path, secretAPI+"Collection", "Label", &label); err != nil {
+		if err := property(ctx, l, path, secretAPI+"Collection", "Label", &label); err != nil {
 			return fail(err)
 		}
 		legacyPath := string(secretPath) + "/collection/secret_inject"
@@ -161,7 +162,7 @@ func (l *linuxNative) prompt(ctx context.Context, path dbus.ObjectPath) (result 
 
 func (l *linuxNative) unlocked(ctx context.Context, path dbus.ObjectPath, kind string) error {
 	var locked bool
-	if err := l.property(ctx, path, secretAPI+kind, "Locked", &locked); err != nil {
+	if err := property(ctx, l, path, secretAPI+kind, "Locked", &locked); err != nil {
 		return err
 	}
 	if !locked {
@@ -180,7 +181,7 @@ func (l *linuxNative) unlocked(ctx context.Context, path dbus.ObjectPath, kind s
 			return err
 		}
 	}
-	if err := l.property(ctx, path, secretAPI+kind, "Locked", &locked); err != nil {
+	if err := property(ctx, l, path, secretAPI+kind, "Locked", &locked); err != nil {
 		return err
 	}
 	if locked {
@@ -268,7 +269,7 @@ func (l *linuxNative) Keys(ctx context.Context) ([]string, error) {
 		return nil, err
 	}
 	var paths []dbus.ObjectPath
-	if err := l.property(ctx, l.collection, secretAPI+"Collection", "Items", &paths); err != nil {
+	if err := property(ctx, l, l.collection, secretAPI+"Collection", "Items", &paths); err != nil {
 		return nil, err
 	}
 	keys := make([]string, 0, len(paths))
@@ -278,7 +279,7 @@ func (l *linuxNative) Keys(ctx context.Context) ([]string, error) {
 			return nil, err
 		}
 		var attrs map[string]string
-		if err := l.property(ctx, path, secretAPI+"Item", "Attributes", &attrs); err != nil {
+		if err := property(ctx, l, path, secretAPI+"Item", "Attributes", &attrs); err != nil {
 			return nil, err
 		}
 		if key, ok := attrs["profile"]; ok {

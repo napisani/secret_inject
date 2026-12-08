@@ -12,11 +12,28 @@ import (
 	"github.com/napisani/secret_inject/internal/secret"
 )
 
-var (
-	commandTimeout = 30 * time.Second
-	runCLICommand  = defaultRunCLICommand
-	lookupBinary   = exec.LookPath
-)
+var commandTimeout = 30 * time.Second
+
+// commands are how a source reaches its provider's CLI. The zero value runs
+// the real one; tests set fakes.
+type commands struct {
+	run  providerCommand
+	look func(string) (string, error)
+}
+
+func (c commands) runCLI(name string, env []string, args ...string) ([]byte, error) {
+	if c.run == nil {
+		return defaultRunCLICommand(name, env, args...)
+	}
+	return c.run(name, env, args...)
+}
+
+func (c commands) lookPath(name string) (string, error) {
+	if c.look == nil {
+		return exec.LookPath(name)
+	}
+	return c.look(name)
+}
 
 func defaultRunCLICommand(name string, env []string, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), commandTimeout)

@@ -16,9 +16,7 @@ import (
 	"github.com/napisani/secret_inject/internal/secret"
 )
 
-var replaceProcess = platformExec
-
-func runCommand(argv []string, stdout, stderr io.Writer) int {
+func runCommand(d deps, argv []string, stdout, stderr io.Writer) int {
 	separator := -1
 	for index, value := range argv {
 		if value == "--" {
@@ -91,7 +89,7 @@ func runCommand(argv []string, stdout, stderr io.Writer) int {
 		}
 		return reportCommandFailure(stderr, failure)
 	}
-	loaded, err = loadSnapshot(ctx, cfg, args, selected, debug)
+	loaded, err = loadSnapshot(ctx, d, cfg, args, selected, debug)
 	if err != nil {
 		return abort(preparationFailure(ctx, err))
 	}
@@ -115,7 +113,7 @@ func runCommand(argv []string, stdout, stderr io.Writer) int {
 		return reportCommandFailure(stderr, preparationFailure(ctx, err))
 	}
 	stop()
-	if err := replaceProcess(binary, targetArgv, env); err != nil {
+	if err := d.replaceProcess(binary, targetArgv, env); err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return reportCommandFailure(stderr, failureExecutableMissing)
 		}

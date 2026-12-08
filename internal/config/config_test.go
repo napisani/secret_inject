@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 )
 
@@ -40,39 +41,22 @@ func TestReadConfigProfiles(t *testing.T) {
 }
 
 func TestReadConfig(t *testing.T) {
-	// Create a temporary config file
-	content := `{
-		"sources": {
-			"doppler": {
-				"project": "test-project",
-				"env": "dev"
-			}
-		},
-		"storage": {
-			"type": "file"
-		}
-	}`
-
-	tmpDir := t.TempDir()
-	configFile := filepath.Join(tmpDir, "config.json")
-
-	err := os.WriteFile(configFile, []byte(content), 0600)
-	if err != nil {
+	content := `{"sources":{"doppler":{"project":"test-project","env":"dev"}},"storage":{"type":"file"}}`
+	configFile := filepath.Join(t.TempDir(), "config.json")
+	if err := os.WriteFile(configFile, []byte(content), 0600); err != nil {
 		t.Fatalf("Failed to create test config: %v", err)
 	}
 
-	// Test reading config
-	cfg, err := ReadConfig(configFile)
+	got, err := ReadConfig(configFile)
 	if err != nil {
 		t.Fatalf("ReadConfig failed: %v", err)
 	}
-
-	if cfg.Sources == nil {
-		t.Error("Sources is nil")
+	want := &Config{
+		Sources: map[string]json.RawMessage{"doppler": json.RawMessage(`{"project":"test-project","env":"dev"}`)},
+		Storage: &StorageConfig{Type: "file"},
 	}
-
-	if cfg.Storage == nil {
-		t.Error("Storage is nil")
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("ReadConfig = %+v, want %+v", got, want)
 	}
 }
 

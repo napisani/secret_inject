@@ -105,24 +105,24 @@ func parseArgs(argv []string, stderr io.Writer) (Args, error) {
 	return args, nil
 }
 
-func main() { os.Exit(runCLI(os.Args[1:], os.Stdout, os.Stderr)) }
+func main() { os.Exit(runCLI(productionDeps(), os.Args[1:], os.Stdout, os.Stderr)) }
 
-func runCLI(argv []string, stdout, stderr io.Writer) int {
+func runCLI(d deps, argv []string, stdout, stderr io.Writer) int {
 	if len(argv) > 0 {
 		switch argv[0] {
 		case "run":
-			return runCommand(argv[1:], stdout, stderr)
+			return runCommand(d, argv[1:], stdout, stderr)
 		case "credential":
-			return credentialCommand(argv[1:], stdout, stderr)
+			return credentialCommand(d, argv[1:], stdout, stderr)
 		case "store":
-			return storeCommand(argv[1:], stdout, stderr)
+			return storeCommand(d, argv[1:], stdout, stderr)
 		}
 	}
 	if len(argv) > 1 && argv[0] == "profile" && (argv[1] == "list" || argv[1] == "describe") {
 		return runProfileInspection(argv[1], argv[2:], stdout, stderr)
 	}
 	if len(argv) > 0 && argv[0] == "config" {
-		if err := runConfigCommand(argv[1:], stdout, stderr); err != nil {
+		if err := runConfigCommand(d, argv[1:], stdout, stderr); err != nil {
 			fmt.Fprintln(stderr, "Error:", err)
 			return 1
 		}
@@ -159,7 +159,7 @@ func runCLI(argv []string, stdout, stderr io.Writer) int {
 	}
 	ctx, stop := commandContext()
 	defer stop()
-	data, code, err := execute(ctx, args, debug)
+	data, code, err := execute(ctx, d, args, debug)
 	if err != nil {
 		debug.Record(diagnostics.Event{Kind: diagnostics.Failure, Operation: "command"})
 	}
@@ -189,7 +189,7 @@ func writeOutput(w io.Writer, data []byte) error {
 	return nil
 }
 
-func execute(ctx context.Context, args Args, debug *diagnostics.Session) (data []byte, code int, err error) {
+func execute(ctx context.Context, d deps, args Args, debug *diagnostics.Session) (data []byte, code int, err error) {
 	cfg, err := config.ReadConfig(args.ConfigFile)
 	if err != nil {
 		return nil, 1, errors.New("configuration could not be read or decoded")
@@ -212,14 +212,14 @@ func execute(ctx context.Context, args Args, debug *diagnostics.Session) (data [
 	}
 	if args.Clean {
 		debug.Record(diagnostics.Event{Kind: diagnostics.StorageProgress, Operation: "cleanup", State: "started"})
-		if err := cleanConfiguredCache(ctx, cfg); err != nil {
+		if err := cleanConfiguredCache(ctx, d, cfg); err != nil {
 			return nil, 1, errors.New("cache cleanup failed")
 		}
 		debug.Record(diagnostics.Event{Kind: diagnostics.StorageProgress, Operation: "cleanup", State: "completed"})
 		debug.Record(diagnostics.Event{Kind: diagnostics.ResultPrepared, Operation: "clean"})
 		return []byte("Cached secrets cleaned successfully\n"), 0, nil
 	}
-	resolved, err := loadSnapshot(ctx, cfg, args, selected, debug)
+	resolved, err := loadSnapshot(ctx, d, cfg, args, selected, debug)
 	if err != nil {
 		return nil, 1, err
 	}

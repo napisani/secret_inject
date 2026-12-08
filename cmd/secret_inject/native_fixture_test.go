@@ -75,13 +75,14 @@ func fixtureBackend() string {
 	return map[string]string{"darwin": "darwin-keychain", "linux": "linux-secret-service"}[runtime.GOOS]
 }
 
-func installProtectedFixture(t *testing.T) {
+// protectedDeps are the real deps with a protected store in memory, holding
+// a root credential, and providers that answer the command fixture's sources.
+func protectedDeps(t *testing.T) deps {
 	t.Helper()
 	native := &fixtureNative{values: make(map[string][]byte)}
 	lock := &fixtureLock{}
-	previousOpen, previousFetch := openProtectedStore, fetchRemoteProvider
-	t.Cleanup(func() { openProtectedStore = previousOpen; fetchRemoteProvider = previousFetch })
-	openProtectedStore = func(ctx context.Context, cfg *config.StorageConfig, policy storage.StorePolicy) (*storage.RecordStore, error) {
+	d := productionDeps()
+	d.openStore = func(ctx context.Context, cfg *config.StorageConfig, policy storage.StorePolicy) (*storage.RecordStore, error) {
 		return storage.NewRecordStore(native, lock)
 	}
 	store, err := storage.NewRecordStore(native, lock)
@@ -94,7 +95,7 @@ func installProtectedFixture(t *testing.T) {
 	if err := store.Close(); err != nil {
 		t.Fatal(err)
 	}
-	fetchRemoteProvider = func(ctx context.Context, provider string, raw json.RawMessage, token string) (map[string]string, error) {
+	d.fetchRemote = func(ctx context.Context, provider string, raw json.RawMessage, token string) (map[string]string, error) {
 		if os.Getenv("SI_PROVIDER_FAIL") == "1" {
 			return nil, &source.ProviderError{Provider: provider, Operation: "fetch", Kind: "exit", ExitCode: 9}
 		}
@@ -109,4 +110,5 @@ func installProtectedFixture(t *testing.T) {
 		}
 		return map[string]string{"SERVICE_TOKEN": "FETCHED_SENTINEL"}, nil
 	}
+	return d
 }
